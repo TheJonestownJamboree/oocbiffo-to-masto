@@ -318,16 +318,18 @@ def main():
             vlog(f"Skipping already-synced post: {uri}")
             continue
 
-        # Skip reposts (feed includes reposts via "reason")
+        # Reposts (feed includes reposts via "reason")
         reason = item.get("reason") or {}
-        if reason.get("$type") == "app.bsky.feed.defs#reasonRepost":
-            vlog(f"Skipping repost by {BLUESKY_HANDLE}: {uri}")
-            continue
+        is_repost = reason.get("$type") == "app.bsky.feed.defs#reasonRepost"
 
-        # Keep ONLY posts authored by the target account (compare DID)
+        # Keep ONLY posts authored by the target account (covers both direct posts
+        # and same-account reposts; rejects reposts of other accounts)
         author = post.get("author") or {}
         if author.get("did") != target_did:
-            vlog(f"Skipping non-author post from {author.get('handle')} for uri={uri}")
+            if is_repost:
+                vlog(f"Skipping cross-account repost of {author.get('handle')}: {uri}")
+            else:
+                vlog(f"Skipping non-author post from {author.get('handle')} for uri={uri}")
             continue
 
         record = post.get("record") or {}
@@ -343,6 +345,11 @@ def main():
         image_entries = extract_images_from_embed(embed)
         if image_entries:
             vlog(f"Found {len(image_entries)} image(s) for uri={uri}")
+
+        # Reposts must contain images (text-only and quote-only reposts are skipped)
+        if is_repost and not image_entries:
+            vlog(f"Skipping image-less repost by {BLUESKY_HANDLE}: {uri}")
+            continue
 
         # === Guards to avoid link-only duplicate posts ===
         # Require images if configured (skips link-only posts that render as a card)
